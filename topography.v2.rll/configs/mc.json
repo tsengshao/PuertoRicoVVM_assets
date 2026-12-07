@@ -1,0 +1,9 @@
+{
+  "master": {"resolution_deg": 0.005, "tile_size_deg": 3, "crs": "EPSG:4326", "lon_bounds_deg": [0,360], "lat_bounds_deg": [-60,60]},
+  "storage": {"cache_dir": "../data/cache", "master_dir": "../data/master", "output_dir": "../outputs/mc", "max_working_memory_gb": 4, "max_download_gb": 30, "build_workers": 3},
+  "region": {"name": "maritime_continent", "bounds": [90,-15,162,27]},
+  "sources": {"kind": "public", "coastline_dir": "../data/cache/gshhg", "dem_buffer_deg": 0.01},
+  "surface": {"land_threshold": 0.5, "prototype_surface_params": true, "inland_water_terrain": "v1"},
+  "qa": {"zooms": {"Sumatra": [95,-6,107,6], "Java": [105,-9,115,-5], "Borneo": [108,-5,120,8], "Sulawesi": [118,-7,126,3], "Philippines": [116,4,127,21], "New_Guinea": [130,-11,151,1], "Sunda_Strait": [104.5,-6.5,106.5,-5], "Lombok_Strait": [114.5,-9,117,-7.5], "Malacca_Strait": [98,0,105,7]}},
+  "mask_file": "../masks/maritime_continent.geojson"
+}

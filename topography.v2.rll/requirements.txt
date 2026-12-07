@@ -1,0 +1,7 @@
+numpy>=2.0
+scipy>=1.14
+netCDF4>=1.7
+GDAL>=3.9
+shapely>=2.0
+pyproj>=3.6
+matplotlib>=3.9

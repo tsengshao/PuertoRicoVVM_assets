@@ -1,0 +1,9 @@
+{
+  "master": {"resolution_deg": 0.005, "tile_size_deg": 3, "crs": "EPSG:4326", "lon_bounds_deg": [0,360], "lat_bounds_deg": [-60,60]},
+  "storage": {"cache_dir": "../data/cache", "master_dir": "../data/master", "output_dir": "../outputs/pr", "max_working_memory_gb": 4, "max_download_gb": 30},
+  "region": {"name": "puerto_rico", "bounds": [-68,17,-65,19]},
+  "sources": {"kind": "local", "dem": ["../../topography.v1.puertorico/Puerto_Rico_3DEP_10m/Puerto_Rico_DEM_10m_master.tif"], "worldcover": ["../../topography.v1.puertorico/Puerto_Rico_LandCover_10m/Puerto_Rico_LandCover_10m_master.tif"], "coastline_dir": "../data/cache/gshhg"},
+  "surface": {"land_threshold": 0.5, "prototype_surface_params": true, "inland_water_terrain": "v1"},
+  "mask_file": "../masks/maritime_continent.geojson",
+  "pr_mask_file": "../masks/puerto_rico.geojson"
+}
