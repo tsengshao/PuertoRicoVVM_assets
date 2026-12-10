@@ -1,0 +1,34 @@
+{
+  "reference_nc": "../../rll_global_0.25_sam_rios2023.nc",
+  "model_config": "../../rll_global_0.25_sam_sponge_rios2023_300d.json",
+  "storage": {
+    "cache_dir": "../data/cache/global",
+    "output_dir": "../outputs/global",
+    "max_download_gb": 1.5
+  },
+  "sources": {
+    "kind": "fixed_rasters",
+    "parallel_downloads": 5,
+    "rasters": {
+      "dem": {
+        "name": "NOAA ETOPO 2022 v1 60 arc-second ice surface",
+        "url": "https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/60s/60s_surface_elev_gtif/ETOPO_2022_v1_60s_N90W180_surface.tif",
+        "size_bytes": 465969062
+      },
+      "land_cover": {
+        "name": "C3S/ESA CCI LCCS 2020 v2.1.1 300 m (Stanford NatCap GeoTIFF)",
+        "url": "https://data.naturalcapitalalliance.stanford.edu/download/global/esa_CCI/ESA-CCI-LULC-300m-P1Y-2020-v2.1.1.tif",
+        "size_bytes": 464149451
+      }
+    }
+  },
+  "surface": {
+    "land_threshold": 0.5,
+    "temperature_field": "Tg",
+    "inland_water_terrain": "isolated_cell"
+  },
+  "lake_terrain": {
+    "coastline_dir": "../data/cache/gshhg",
+    "fill_latitude_wall_gaps": true
+  }
+}

@@ -78,6 +78,132 @@ Output locations:
 Generated and downloaded data are gitignored. Only code, configurations,
 selection geometry and documentation are intended for version control.
 
+## Global RLL surface
+
+`configs/global.json` refers to the 300-day global VVMex JSON and its
+reference NetCDF. The current grid is 1536 × 768 × 47, with edges at
+180°W–180°E and 85°S–85°N and horizontal spacing of 0.234375° ×
+0.2213541667°. The output copies the reference coordinates and its
+`Tg` field exactly. The VVMex JSON selects `Tg_source: netcdf`.
+
+```bash
+$RLL_PY global_rll.py plan
+fetch_job=$(sbatch --parsable global_rll.sbatch fetch)
+sbatch --dependency="afterok:$fetch_job" --kill-on-invalid-dep=yes global_rll.sbatch build
+```
+
+Both stages request five CPUs. The fetch uses two whole-file transfers,
+resumes partial downloads, and retains the original global rasters in
+`data/cache/global/`. Files and checksums are recorded in
+`outputs/global/source_manifest.json`:
+
+- NOAA ETOPO 2022 v1 ice-surface elevation at 60 arc-seconds
+  ([NCEI](https://www.ncei.noaa.gov/products/etopo-global-relief-model)).
+- C3S/ESA CCI LCCS 2020 v2.1.1 at 300 m
+  ([NatCap GeoTIFF](https://data.naturalcapitalalliance.stanford.edu/dataset/sts-1fbca90a60162980aa8b3c4fb9881f47b5281f40ddf1277cc2293ae1e64d9068)).
+
+Both source rasters span 90°S–90°N. For a finer or regional run, point
+`model_config` and `reference_nc` to matching VVMex grid and temperature
+files and choose a new `output_dir`. A regional VVMex grid should have
+longitude edges within 180°W–180°E. The global workflow integrates the
+original rasters on the target grid. Terrain detail is limited by
+ETOPO's 60-arc-second samples and cover detail by CCI's 300 m samples.
+Pass the alternate JSON as the second script argument to both Slurm stages
+(for example, `sbatch global_rll.sbatch fetch configs/finer.json`). The
+fetch stage verifies an existing cache before adding it to the run manifest.
+
+`surface_global.nc/.ctl` holds physical land-mean elevation in metres,
+land and water area fractions, slope, and land cover fractions on the
+VVMex grid. Water includes oceans and inland water. Each native land
+sample uses its enclosing ETOPO elevation. Snow and ice keep the ice
+surface height. The CCI-to-Noah crosswalk votes by spherical area and
+keeps evergreen and deciduous needleleaf, evergreen and deciduous
+broadleaf, and mixed forest distinct at all latitudes. CCI mosaics and
+moss/lichen use documented approximate Noah classes in `src/global_surface.py`.
+
+`rll_global.nc/.ctl` holds the VVMex fields, including quantised model
+terrain and `vegtype`. Cells at or above 50% land use the land class
+with the largest area. The global default fixes four-neighbour terrain
+holes and raises only single water cells surrounded by four land
+neighbours. This avoids promoting whole bodies of water behind narrow
+straits. Review the QA for physical land area in cells below the binary
+land threshold and for terrain modified by these corrections. The
+prescribed `Tg` is inherited over
+the whole grid, including new land cells. Soil, moisture, albedo and
+vegetation parameters use project prototypes. The supplied model
+configuration has `land_scheme: none`; a Noah experiment needs its
+own land initialization.
+
+### Inland water terrain
+
+Run `$RLL_PY global_rll.py raise-lakes --verify-grads` on the global RLL
+output to set each enclosed water body's terrain to the lowest adjacent
+land index with a floor of `topo=2`. The water mask uses four-neighbour
+connectivity and wraps across the dateline. GSHHG land and Antarctic ice
+polygons identify disconnected marine water bodies such as the Black
+Sea. Previously raised single-cell coastal pockets keep their treatment
+when the gridded mask has no outlet. The update regenerates `topo`,
+`height` and `mask`, and saves the previous file as
+`rll_global_pre_lake_terrain.nc`. The staggered terrain report and CSV
+list the remaining U and V face depressions.
+
+### Terrain checks at latitude walls
+
+On the first and last latitude rows, check for one-cell gaps along the wall
+in addition to the two-dimensional terrain check. A drop to lower terrain
+on the inward side can hide a gap between two higher east–west neighbors.
+With `lake_terrain.fill_latitude_wall_gaps` enabled, `raise-lakes` raises
+each positive `topo` that is strictly below both neighbors to the higher
+of the two. Longitude wraps at the dateline and ocean stays at `topo=0`.
+Recompute `height` and `mask` and check the U and V faces before using the
+file. The terrain report records the changed coordinates and the
+remaining gaps on each wall.
+
+### Annual soil states and MPAS categories
+
+`configs/global_soil.json` adds CFSR monthly mean soil data and the WPS
+static data used by default in MPAS-Atmosphere. With the global RLL output
+already built:
+
+```bash
+soil_fetch=$(sbatch --parsable global_soil.sbatch fetch-all)
+sbatch --dependency="afterok:$soil_fetch" --kill-on-invalid-dep=yes global_soil.sbatch build
+```
+
+`rll_global_annual_soil.nc/.ctl` contains 1981–2010 day-weighted CFSR values
+for 0–10, 10–40, 40–100 and 100–200 cm: `sm1..sm4` total volumetric
+moisture, `sl1..sl4` liquid volumetric moisture and `st1..st4`
+temperature in K. CFSR samples are remapped with spherical overlap over
+complete land records. Soil moisture excludes source cells classified as
+glacial by CFSR soil or vegetation maps. Uncovered land may use a nearest valid CFSR sample
+within 1°. Water and permanent snow/ice keep reference moisture
+placeholders. Soil temperature is filled over land including ice, with
+reference `Tg` where a CFSR value is unavailable.
+
+The model's soil categories use the MPAS default WPS STATSGO
+`soiltype_top_30s` and keep the CCI land mask and CCI-derived Noah
+`vegtype`. The companion `rll_global_annual_soil_mpas_land.nc/.ctl` uses
+the MPAS soil and MODIS land classes where both products classify a
+cell as land. It retains the CCI land mask, with CCI land fields where
+MPAS assigns water. Its prototype albedo, GVF, LAI and shade fields are
+recomputed with WPS class fractions on jointly classified land.
+The independent RLL comparison in
+`mpas_category_comparison.nc/.json` uses the same MPAS defaults for soil
+and MODIS `MODIFIED_IGBP_MODIS_NOAH` cover. The comparison includes a
+category confusion matrix and coverage fields. MPAS meshes produce
+different spatial averages because their cell boundaries differ.
+
+Run `$RLL_PY global_soil.py apply` to update `rll_global.nc` with only the
+12 CFSR soil state fields. This keeps the original CCI land and prototype
+soil classes, checks all other fields against the active output, and
+preserves a pre-update copy at `rll_global_pre_soil.nc`.
+
+The 300-day model JSON is unchanged. Its current Noah initializer
+broadcasts `Tg` into all four soil temperature layers. Reading
+`st1..st4` from the file requires updating that initializer before a Noah
+run. Moisture fields also need to be listed in the model's NetCDF reader
+when land physics is enabled.
+
 ## Source acquisition and master construction
 
 Paths in JSON are relative to the JSON file, independent of shell cwd.

@@ -118,6 +118,16 @@ def plan(config):
                 records.append({'kind':kind,'path':str(p),'status':'local' if p.is_file() else 'missing',
                                 'size_bytes':p.stat().st_size if p.exists() else 0,'sha256':checksum})
         save_json(local_cache,checksums)
+    elif config['sources']['kind']=='fixed_rasters':
+        for kind,source in config['sources']['rasters'].items():
+            path=Path(cache)/Path(urllib.parse.urlsplit(source['url']).path).name
+            record={**source,'kind':kind,'path':str(path),'status':'available'}
+            sidecar=path.with_suffix('.verified.json')
+            if path.is_file() and sidecar.is_file() and path.stat().st_size==source['size_bytes']:
+                info=json.loads(sidecar.read_text())
+                if info.get('url')==source['url']:
+                    record.update(status='cached',sha256=info['sha256'])
+            records.append(record)
     else:
         for kind in config['sources'].get('datasets',['dem','worldcover']):
             buffer=config['sources'].get('dem_buffer_deg',.01) if kind=='dem' else 0
@@ -136,8 +146,9 @@ def plan(config):
     total=sum(x['size_bytes'] for x in records if x['status']=='available')
     result={'created_utc':datetime.now(timezone.utc).isoformat(),'region':config['region'],
             'download_bytes':total,'max_download_gb':storage['max_download_gb'],
-            'free_bytes':shutil.disk_usage(Path(cache).parent).free,'sources':records,
-            'coastline':str(config['sources']['coastline_dir'])}
+            'free_bytes':shutil.disk_usage(Path(cache).parent).free,'sources':records}
+    if 'coastline_dir' in config['sources']:
+        result['coastline']=str(config['sources']['coastline_dir'])
     save_json(manifest_path(config),result)
     return result
 
@@ -147,7 +158,9 @@ def download(record,force=False):
         sidecar=path.with_suffix('.verified.json')
         if sidecar.exists():
             info=json.loads(sidecar.read_text())
-            if path.stat().st_size==info['size_bytes'] and sha256(path)==info['sha256']:
+            if (info.get('url')==record['url'] and path.stat().st_size==info['size_bytes']
+                    and info['size_bytes']==record.get('size_bytes',info['size_bytes'])
+                    and sha256(path)==info['sha256']):
                 return info
         raise ValueError(f'Unverified existing file {path}; inspect it or use --force')
     partial=path.with_suffix(path.suffix+'.part');offset=partial.stat().st_size if partial.exists() else 0

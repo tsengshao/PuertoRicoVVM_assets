@@ -9,11 +9,12 @@ from netCDF4 import Dataset
 from src.grads import write_ctl
 from src.sources import save_json
 
-def main():
+def main(argv=None):
     parser=argparse.ArgumentParser()
     parser.add_argument('--grads',default='/opt/opengrads-2.2.1.oga.1/Contents/opengrads')
+    parser.add_argument('--output-dir',type=Path,default=Path('outputs/grads_validation'))
     parser.add_argument('directories',nargs='*',default=['data/master','outputs'])
-    args=parser.parse_args();root=Path(__file__).parent
+    args=parser.parse_args(argv);root=Path(__file__).parent
     files=sorted({p.resolve() for d in args.directories for p in
                   ([root/d] if (root/d).is_file() else (root/d).rglob('*.nc'))})
     commands=[];count=0;values={};points=[]
@@ -35,14 +36,17 @@ def main():
                 alias=line.split()[0].split('=>')[-1]
                 raw=line.split()[0].split('=>')[0]
                 v=ds[raw]
-                index=(int(line.split()[2].split(',')[0]),int(j),int(x)) if raw=='worldcover_fraction' else (0,int(j),int(x)) if v.ndim==3 else (int(j),int(x))
+                index=(int(j),int(x))
+                if v.ndim==3:
+                    plane=0 if v.dimensions[0]=='nz' else int(line.split()[2].split(',')[0])
+                    index=(plane,*index)
                 marker=f'VALUE_{i}_{alias}_BEGIN'
                 values[marker]=float(v[index])
                 commands += [f"say '{marker}'",f"'d {alias}'","say result",f"say 'FILE_{i}_{alias}_READ_RC='rc"]
                 count+=1
         commands += ["'close 1'"]
     commands += ["'quit'"]
-    directory=root/'outputs/grads_validation';directory.mkdir(parents=True,exist_ok=True)
+    directory=root/args.output_dir;directory.mkdir(parents=True,exist_ok=True)
     script=directory/'check_all.gs';script.write_text('\n'.join(commands)+'\n')
     run=subprocess.run([args.grads,'-blc',f'run {script.resolve()}'],text=True,capture_output=True,timeout=600)
     output=run.stdout+run.stderr;(directory/'grads.log').write_text(output)

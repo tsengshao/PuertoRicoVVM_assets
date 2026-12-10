@@ -113,6 +113,12 @@ def island_interior_water_mask(land,topology):
     ocean=ndimage.binary_dilation(padded(ocean_core,False),structure=structure)[1:-1,1:-1]&water
     return water&~ocean
 
+def terrain_water_mask(land,topology,water_policy):
+    if water_policy=='preserve':return np.zeros_like(land)
+    if water_policy=='v1':return island_interior_water_mask(land,topology)
+    if water_policy=='isolated_cell':return cave_mask(land.astype('i1'),topology)
+    raise ValueError('inland_water_terrain must be preserve, v1 or isolated_cell')
+
 def terrain(surface,config,zup,threshold,water_policy='preserve'):
     halo=config['grid']['horizontal']['n_halo_cells'];land=surface['land_fraction']>=threshold
     height=surface['elevation_land_mean_m']
@@ -125,14 +131,13 @@ def terrain(surface,config,zup,threshold,water_policy='preserve'):
     index=np.clip(index,0,len(zup)-2)
     fraction=(height-zup[index])/(zup[index+1]-zup[index])
     topo_f=np.where(height<zup[1],2,index+1+np.floor(fraction+.5).astype(int))
-    if water_policy not in ('preserve','v1'):raise ValueError('inland_water_terrain must be preserve or v1')
     topology=config['grid']['horizontal']['topology']
-    inland=island_interior_water_mask(land,topology) if water_policy=='v1' else np.zeros(land.shape,bool)
+    inland=terrain_water_mask(land,topology,water_policy)
     terrain_mask=land|inland
     topo=np.where(terrain_mask,topo_f+halo-2,0).astype('i4')
     topo,qa=cave_correct(topo,terrain_mask,topology)
     remaining=cave_mask(topo,topology)
-    if np.any(remaining&terrain_mask) or (water_policy=='v1' and remaining.any()):raise ValueError('Model terrain still contains four-neighbour caves')
+    if np.any(remaining&terrain_mask) or (water_policy!='preserve' and remaining.any()):raise ValueError('Model terrain still contains four-neighbour caves')
     qa['caves_remaining_all']=int(remaining.sum())
     qa['inland_water_terrain_policy']=water_policy
     qa['inland_water_terrain_cells']=int(inland.sum())
@@ -143,14 +148,22 @@ def terrain(surface,config,zup,threshold,water_policy='preserve'):
     qa['max_height_change_m']=float(np.max(np.abs(quantized[land]*1000-height[land]))) if land.any() else 0
     return topo,blocked,quantized,qa
 
-def export(path,config_path,surface,threshold=.5,reference=None,prototype=True,water_policy='preserve',attributes=None):
+def export(path,config_path,surface,threshold=.5,reference=None,prototype=True,water_policy='preserve',attributes=None,*,surface_fields=None,copy_reference_grid=False):
     if not prototype:raise ValueError('Independent soil/temperature/climatology not configured; enable prototype_surface_params explicitly')
     config,grid,zup=load_grid(config_path)
     topo,blocked,height,qa=terrain(surface,config,zup,threshold,water_policy)
-    out=parameters(surface,threshold);out['topo']=topo;out['height']=height
+    out=parameters(surface,threshold) if surface_fields is None else dict(surface_fields)
+    out['topo']=topo;out['height']=height
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True);temp=path.with_suffix('.nc.part')
     ref=Dataset(reference) if reference else None
     try:
+        mid=np.r_[(zup[:-1]+zup[1:])/2,zup[-1]+(zup[-1]-zup[-2])/2]
+        x,y=grid.lon,grid.lat
+        if copy_reference_grid:
+            if ref is None:raise ValueError('Copying coordinates requires a reference NetCDF')
+            for name,values in [('nx',x),('ny',y),('nz',mid)]:
+                np.testing.assert_allclose(ref[name][:],values,rtol=0,atol=1e-12)
+            x,y,mid=(np.asarray(ref[name][:]) for name in ('nx','ny','nz'))
         with Dataset(temp,'w',format='NETCDF4') as ds:
             ds.setncatts({'Conventions':'CF-1.8','title':'VVMex spatial initial conditions',
                          'source':'topography.v2.rll; supplied VVMex generate_init_nc.py conventions',
@@ -159,8 +172,7 @@ def export(path,config_path,surface,threshold=.5,reference=None,prototype=True,w
                          'inland_water_terrain_policy':water_policy,
                          'history':'Spherical surface aggregation -> configured VVMex RLL grid',**(attributes or {})})
             for name,size in [('nx',grid.shape[1]),('ny',grid.shape[0]),('nz',len(zup)),('time',1)]:ds.createDimension(name,size)
-            mid=np.r_[(zup[:-1]+zup[1:])/2,zup[-1]+(zup[-1]-zup[-2])/2]
-            for name,values,units,axis in [('nx',grid.lon,'degrees_east','X'),('ny',grid.lat,'degrees_north','Y'),('nz',mid,'m','Z'),('time',[0.],'seconds since 1970-01-01 00:00:00 UTC','T')]:
+            for name,values,units,axis in [('nx',x,'degrees_east','X'),('ny',y,'degrees_north','Y'),('nz',mid,'m','Z'),('time',[0.],'seconds since 1970-01-01 00:00:00 UTC','T')]:
                 v=ds.createVariable(name,'f8',(name,));v[:]=values;v.units=units;v.axis=axis
                 v.standard_name={'nx':'longitude','ny':'latitude','nz':'altitude','time':'time'}[name]
                 if name=='nz':v.positive='up'
@@ -173,7 +185,7 @@ def export(path,config_path,surface,threshold=.5,reference=None,prototype=True,w
                     v.setncatts({k:val for k,val in ref[name].__dict__.items() if k!='_FillValue'})
                 for j in range(0,grid.shape[0],64):
                     end=min(j+64,grid.shape[0])
-                    values=np.broadcast_to(grid.lon,(end-j,grid.shape[1])) if name=='lon' else np.broadcast_to(grid.lat[j:end,None],(end-j,grid.shape[1])) if name=='lat' else out[name][j:end]
+                    values=np.broadcast_to(x,(end-j,grid.shape[1])) if name=='lon' else np.broadcast_to(y[j:end,None],(end-j,grid.shape[1])) if name=='lat' else out[name][j:end]
                     v[j:end,:]=values
             mask=ds.createVariable('mask','i1',('nz','ny','nx'),zlib=True,complevel=4,chunksizes=(1,min(64,grid.shape[0]),min(512,grid.shape[1])))
             mask.set_var_chunk_cache(size=4*1024*1024,nelems=1009,preemption=.75)
@@ -209,15 +221,13 @@ def validate(path,config_path,reference=None):
         if ds['mask'].dimensions!=('nz','ny','nx') or str(ds['mask'].dtype)!='int8':raise ValueError('mask schema mismatch')
         halo=config['grid']['horizontal']['n_halo_cells']
         water_policy=getattr(ds,'inland_water_terrain_policy','preserve')
-        if water_policy=='v1':
-            binary_land=np.asarray(ds['sea_land_ice_mask'][:])==1
-            inland=island_interior_water_mask(binary_land,config['grid']['horizontal']['topology'])
-        else:inland=np.zeros(grid.shape,bool)
         topo_all=np.asarray(ds['topo'][:],dtype='i4');land_all=np.asarray(ds['sea_land_ice_mask'][:])==1
+        inland=(~land_all & (topo_all>0) if water_policy=='shoreline_lakes' else
+                terrain_water_mask(land_all,config['grid']['horizontal']['topology'],water_policy))
         terrain_all=land_all|inland
         if not np.array_equal(ds['topo'][:],topo_all):raise ValueError('topo contains non-integer indices')
         caves=cave_mask(topo_all,config['grid']['horizontal']['topology'])
-        if np.any(caves&terrain_all) or (water_policy=='v1' and caves.any()):raise ValueError('Remaining terrain caves')
+        if np.any(caves&terrain_all) or (water_policy!='preserve' and caves.any()):raise ValueError('Remaining terrain caves')
         terrain_checks={'land_topo_min':int(topo_all[land_all].min()) if land_all.any() else None,
             'land_topo_max':int(topo_all[land_all].max()) if land_all.any() else None,
             'terrain_topo_min':int(topo_all[terrain_all].min()) if terrain_all.any() else None,

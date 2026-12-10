@@ -1,0 +1,20 @@
+{
+  "global_config": "global.json",
+  "first_year": 1981,
+  "last_year": 2010,
+  "source_root": "https://www.ncei.noaa.gov/oa/prod-cfs-reanalysis/monthly-means",
+  "grib_library": "/home/C.shaoyu/miniforge3/envs/py311/lib/libeccodes.so",
+  "cache_dir": "../data/cache/global/soil",
+  "parallel_downloads": 5,
+  "nearest_fallback_max_deg": 1.0,
+  "mpas_sources": {
+    "soiltype": {
+      "url": "https://www2.mmm.ucar.edu/wrf/src/wps_files/soiltype_top_30s.tar.bz2",
+      "size_bytes": 1639561
+    },
+    "landtype": {
+      "url": "https://www2.mmm.ucar.edu/wrf/src/wps_files/modis_landuse_20class_30s.tar.bz2",
+      "size_bytes": 32334661
+    }
+  }
+}

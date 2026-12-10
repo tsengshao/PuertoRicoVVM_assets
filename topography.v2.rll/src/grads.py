@@ -10,6 +10,7 @@ import numpy as np
 from netCDF4 import Dataset
 
 ALIASES={'land_fraction':'landfrac','ocean_fraction':'oceanfrac','inland_water_fraction':'lakefrac',
+         'water_fraction':'waterfrac',
          'source_valid_fraction':'srcvalid','dem_valid_fraction':'demvalid','dem_land_valid_fraction':'demlandvalid',
          'dem_missing_land_fraction':'demmissing','elevation_land_mean_m':'elevmean',
          'elevation_land_max_m':'elevmax','elevation_land_std_m':'elevstd',
@@ -53,6 +54,11 @@ def write_ctl(nc_path):
             elif v.dimensions==('worldcover_class',yname,xname):
                 for k,alias in enumerate(WC_NAMES):
                     records.append(f'{name}=>{alias} 0 {k},y,x WorldCover class {int(ds["worldcover_class"][k])} area fraction [1]')
+            elif v.dimensions==('noah_class',yname,xname):
+                classes=ds['noah_class']
+                for k,(category,meaning) in enumerate(zip(classes[:],classes.flag_meanings.split())):
+                    alias=f'noah{int(category):02d}frac'
+                    records.append(f'{name}=>{alias} 0 {k},y,x {meaning} area fraction [1]')
         z=ds['nz'][:] if model else np.array([1.])
         lines=[f'DSET ^{nc_path.name}','DTYPE netcdf',f'TITLE {nc_path.stem}',
                'UNDEF -9.99e8',
