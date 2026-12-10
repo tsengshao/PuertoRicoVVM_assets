@@ -174,9 +174,9 @@ def depression_locations(points):
     return {(point["field"], point["longitude_deg"], point["latitude_deg"]) for point in points}
 
 
-def apply(config, verify=False):
+def apply(config, verify=False, *, mpas_land=False):
     output = Path(config["storage"]["output_dir"])
-    target = output / "rll_global.nc"
+    target = output / ("rll_global_annual_soil_mpas_land.nc" if mpas_land else "rll_global.nc")
     backup = target.with_stem(target.stem + "_pre_lake_terrain")
     boundary_backup = target.with_stem(target.stem + "_pre_boundary_terrain")
     validation_path = target.with_suffix(".validation.json")
@@ -286,6 +286,8 @@ def apply(config, verify=False):
                         ds.boundary_terrain_original_sha256 = current_hash
 
         report = json.loads(validation_path.read_text())
+        if report.pop("reference_sst_topography_and_mask_exact", False):
+            report["reference_sst_exact"] = True
         checks = validate(staged, config["model_config"])
         checks.pop("reference_nc")
         report.update(checks)
@@ -365,7 +367,8 @@ def apply(config, verify=False):
     if verify:
         from verify_grads import main as verify_grads
 
-        verify_grads(["--output-dir", str(output / "lake_terrain_grads_validation"), str(target)])
+        grads_output = "mpas_land_terrain_grads_validation" if mpas_land else "lake_terrain_grads_validation"
+        verify_grads(["--output-dir", str(output / grads_output), str(target)])
     print(f"{target}: verified {lake_report['water_cells_with_changed_topo']} water terrain changes", flush=True)
     if boundary_report is not None:
         print(f"Verified {len(boundary_report['cells'])} latitude wall gap fixes", flush=True)

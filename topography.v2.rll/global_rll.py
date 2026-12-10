@@ -31,7 +31,10 @@ def main():
     parser.add_argument("command", choices=("plan", "fetch", "build", "raise-lakes"))
     parser.add_argument("--config", type=Path, default=Path(__file__).parent / "configs/global.json")
     parser.add_argument("--verify-grads", action="store_true", help="Check both built files in OpenGrADS")
+    parser.add_argument("--mpas-land", action="store_true", help="Apply raise-lakes to the annual soil MPAS land variant")
     args = parser.parse_args()
+    if args.mpas_land and args.command != "raise-lakes":
+        parser.error("--mpas-land requires raise-lakes")
     config = load_config(args.config)
     if args.command == "plan":
         print(json.dumps(plan(config), indent=2))
@@ -40,7 +43,7 @@ def main():
     elif args.command == "raise-lakes":
         from src.lake_terrain import apply
 
-        apply(config, verify=args.verify_grads)
+        apply(config, verify=args.verify_grads, mpas_land=args.mpas_land)
     else:
         from src.global_surface import build_global
 

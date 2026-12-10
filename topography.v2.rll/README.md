@@ -187,6 +187,9 @@ the MPAS soil and MODIS land classes where both products classify a
 cell as land. It retains the CCI land mask, with CCI land fields where
 MPAS assigns water. Its prototype albedo, GVF, LAI and shade fields are
 recomputed with WPS class fractions on jointly classified land.
+After building the MPAS land variant, run
+`$RLL_PY global_rll.py raise-lakes --mpas-land --verify-grads` to apply
+the same inland water and latitude wall corrections to its terrain.
 The independent RLL comparison in
 `mpas_category_comparison.nc/.json` uses the same MPAS defaults for soil
 and MODIS `MODIFIED_IGBP_MODIS_NOAH` cover. The comparison includes a
